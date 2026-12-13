@@ -37,8 +37,8 @@ def set_auth_cookies(response, access_token: str, refresh_token: str, remember: 
     response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=True, samesite="none", max_age=refresh_max_age, path="/")
 
 def clear_auth_cookies(response) -> None:
-    response.delete_cookie(key="access_token", path="/")
-    response.delete_cookie(key="refresh_token", path="/")
+    response.delete_cookie(key="access_token", path="/", secure=True, httponly=True, samesite="none")
+    response.delete_cookie(key="refresh_token", path="/", secure=True, httponly=True, samesite="none")
 
 def _token_from_request(request: Request) -> str | None:
     token = request.cookies.get("access_token")
@@ -84,9 +84,11 @@ async def get_admin_user(request: Request) -> dict:
 
 async def seed_admin() -> None:
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@solestudio.com").lower()
-    admin_password = os.environ.get("ADMIN_PASSWORD", "Admin@123")
     existing = await db.users.find_one({"email": admin_email})
-    if existing is None:
+    if existing is None and not os.environ.get("ADMIN_PASSWORD"):
+        logging.getLogger(__name__).warning("ADMIN_PASSWORD is unset; skipping initial admin account creation")
+    elif existing is None:
+        admin_password = os.environ["ADMIN_PASSWORD"]
         await db.users.insert_one({
             "_id": str(__import__("uuid").uuid4()),
             "email": admin_email,
@@ -97,4 +99,4 @@ async def seed_admin() -> None:
             "photo_url": None,
             "created_at": datetime.now(timezone.utc),
         })
-        logging.getLogger(__name__).info("Seeded admin account %s", admin_email)
+        logging.getLogger(__name__).info("Seeded initial admin account")

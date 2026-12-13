@@ -43,4 +43,9 @@ async def ensure_indexes() -> None:
             try:
                 await db[collection].create_indexes([model])
             except Exception as exc:
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
+                logging.getLogger(__name__).error(
+                    "ensure_indexes(%s.%s) failed (%s)",
+                    collection,
+                    model.document["name"],
+                    type(exc).__name__,
+                )

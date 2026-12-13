@@ -144,7 +144,7 @@ async def admin_upload(file: UploadFile = File(...)):
     if not ext:
         raise HTTPException(status_code=415, detail="Only JPG, PNG or WEBP images are supported")
     path = new_path("products", ext)
-    put_object(path, data, ctype)
+    await put_object(path, data, ctype)
     await db.files.insert_one({
         "storage_path": path, "original_filename": file.filename, "content_type": ctype,
         "size": len(data), "user_id": None, "visibility": "public", "is_deleted": False,

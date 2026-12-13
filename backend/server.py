@@ -1,7 +1,5 @@
-import asyncio
 import logging
 import os
-from contextlib import suppress
 
 from dotenv import load_dotenv
 
@@ -28,13 +26,18 @@ logger = logging.getLogger("solestudio")
 
 app = FastAPI(title="SoleStudio API")
 
+FRONTEND_ORIGIN = "https://solestudio-frontend.onrender.com"
+configured_frontend_origin = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+allowed_origins = list(dict.fromkeys(
+    origin for origin in (FRONTEND_ORIGIN, configured_frontend_origin, "http://localhost:3000") if origin
+))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.environ.get("FRONTEND_URL", "http://localhost:3000")],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Accept", "Authorization", "Content-Type", "Origin", "X-Requested-With"],
 )
 
 for router in (auth.router, products.router, cart_wishlist.router, orders.router,
@@ -44,23 +47,28 @@ for router in (auth.router, products.router, cart_wishlist.router, orders.router
 
 @app.on_event("startup")
 async def startup():
-    app.state.index_task = asyncio.create_task(ensure_indexes())
     try:
+        if not os.environ.get("JWT_SECRET"):
+            raise RuntimeError("JWT_SECRET is required")
+        await client.admin.command("ping")
+        await ensure_indexes()
         await seed_products()
         await seed_admin()
     except Exception as exc:
-        logger.error("startup seed failed: %s", exc)
+        # Avoid logging connection strings or other driver details that may
+        # contain deployment configuration. The type is enough to identify
+        # the failing stage in Render logs.
+        logger.error("MongoDB startup initialization failed (%s)", type(exc).__name__)
+        raise
     try:
-        await asyncio.to_thread(init_storage)
-        logger.info("Object storage initialized")
+        await init_storage()
+        logger.info("MongoDB object storage initialized")
     except Exception as exc:
-        logger.error("Storage init failed: %s", exc)
+        logger.error("MongoDB object storage initialization failed (%s)", type(exc).__name__)
+        raise
 
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
-    app.state.index_task.cancel()
-    with suppress(asyncio.CancelledError):
-        await app.state.index_task
     client.close()
 

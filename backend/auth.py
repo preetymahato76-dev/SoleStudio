@@ -7,6 +7,7 @@ from bson import ObjectId
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.params import Depends
 from pydantic import BaseModel, EmailStr, Field
+from pymongo.errors import DuplicateKeyError
 
 from database import db
 from models import PyObjectId, out
@@ -56,7 +57,10 @@ async def _register_user(name: str, email: str, password: str, response: Respons
         "photo_url": None,
         "created_at": datetime.now(timezone.utc),
     }
-    await db.users.insert_one(user_doc)
+    try:
+        await db.users.insert_one(user_doc)
+    except DuplicateKeyError:
+        raise HTTPException(status_code=409, detail="An account with this email already exists. Try logging in.") from None
     access = create_access_token(user_doc["_id"], email)
     refresh = create_refresh_token(user_doc["_id"])
     set_auth_cookies(response, access, refresh, remember=False)

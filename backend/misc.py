@@ -125,6 +125,6 @@ async def serve_file(file_path: str, request: Request, token: str | None = Query
         except HTTPException as exc:
             if exc.status_code in (401, 403):
                 raise
-    data, content_type = get_object(file_path)
+    data, content_type = await get_object(file_path)
     headers = {"Cache-Control": "private, max-age=3600"}
     return FastAPIResponse(content=data, media_type=rec.get("content_type") or content_type, headers=headers)

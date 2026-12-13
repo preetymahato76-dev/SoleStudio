@@ -107,7 +107,7 @@ async def _load_photo_bytes(file: UploadFile | None, photo_file_id: str | None, 
         rec = await db.files.find_one({"_id": photo_file_id, "user_id": user_id, "is_deleted": False})
         if not rec:
             raise HTTPException(status_code=404, detail="Original photo not found. Please upload it again.")
-        data, _ = get_object(rec["storage_path"])
+        data, _ = await get_object(rec["storage_path"])
         ext = rec["storage_path"].rsplit(".", 1)[-1]
         return data, ext, photo_file_id
     raise HTTPException(status_code=422, detail="Please upload a photo or capture one with your camera first.")
@@ -115,7 +115,7 @@ async def _load_photo_bytes(file: UploadFile | None, photo_file_id: str | None, 
 
 async def _save_file(data: bytes, ext: str, folder: str, user_id: str, content_type: str) -> dict:
     path = new_path(folder, ext)
-    put_object(path, data, content_type)
+    await put_object(path, data, content_type)
     rec = {
         "_id": str(uuid.uuid4()),
         "storage_path": path, "original_filename": f"{folder}-{uuid.uuid4().hex[:8]}.{ext}",
@@ -135,7 +135,7 @@ async def _shoe_image_bytes(product: Product) -> tuple[bytes, str]:
         rec = await db.files.find_one({"storage_path": rel, "is_deleted": False})
         if not rec:
             raise HTTPException(status_code=404, detail="Product image file missing.")
-        data, _ = get_object(rel)
+        data, _ = await get_object(rel)
         return data, rec.get("content_type") or "image/jpeg"
     async with httpx.AsyncClient(timeout=30) as client:
         resp = await client.get(src)

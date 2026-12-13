@@ -1,12 +1,14 @@
-"""Local development storage behind the project's storage adapter interface.
+"""Persistent object storage backed by the app's MongoDB Atlas database."""
 
-For cloud storage, replace these function implementations with an R2/S3 adapter
-while keeping the same function signatures and relative object paths.
-"""
-
+import asyncio
 import re
 import uuid
 from pathlib import Path
+
+from gridfs.errors import NoFile
+from motor.motor_asyncio import AsyncIOMotorGridFSBucket
+
+from database import db
 
 BACKEND_DIR = Path(__file__).resolve().parent
 UPLOAD_ROOT = BACKEND_DIR / "uploads"
@@ -63,31 +65,46 @@ def _object_path(path: str) -> Path:
     return target
 
 
-def init_storage(force: bool = False) -> str:
-    """Ensure the local storage directory exists and return its location."""
+async def init_storage(force: bool = False) -> str:
+    """Return the persistent MongoDB GridFS bucket used for uploaded objects."""
     del force  # Kept for compatibility with the previous storage adapter.
-    return str(_storage_root())
+    return "solestudio_objects"
 
 
-def put_object(path: str, data: bytes, content_type: str) -> dict:
-    """Save an object under backend/uploads using its existing relative path."""
-    target = _object_path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # Re-resolve after creating directories so a symlink cannot redirect writes.
-    target = _object_path(path)
-    target.write_bytes(data)
+def _bucket() -> AsyncIOMotorGridFSBucket:
+    return AsyncIOMotorGridFSBucket(db, bucket_name="solestudio_objects")
+
+
+async def put_object(path: str, data: bytes, content_type: str) -> dict:
+    """Save object bytes to MongoDB GridFS so they survive Render restarts."""
+    await _bucket().upload_from_stream(
+        path,
+        data,
+        metadata={"content_type": content_type or mime_for(path.rsplit(".", 1)[-1])},
+    )
     return {
         "path": path,
         "size": len(data),
-        "content_type": content_type or mime_for(target.suffix.lstrip(".")),
+        "content_type": content_type or mime_for(path.rsplit(".", 1)[-1]),
     }
 
 
-def get_object(path: str) -> tuple[bytes, str]:
-    """Read an object and return its bytes with the MIME type inferred by extension."""
+async def get_object(path: str) -> tuple[bytes, str]:
+    """Read from GridFS, falling back to legacy local files during migration."""
+    try:
+        stream = await _bucket().open_download_stream_by_name(path)
+        data = await stream.read()
+        metadata = stream.metadata or {}
+        return data, metadata.get("content_type") or mime_for(path.rsplit(".", 1)[-1])
+    except NoFile:
+        # Older deployments stored file bytes under backend/uploads. Keep them
+        # readable while the current instance still has those legacy objects.
+        return await asyncio.to_thread(_get_legacy_local_object, path)
+
+
+def _get_legacy_local_object(path: str) -> tuple[bytes, str]:
     target = _object_path(path)
-    data = target.read_bytes()
-    return data, mime_for(target.suffix.lstrip("."))
+    return target.read_bytes(), mime_for(target.suffix.lstrip("."))
 
 
 def new_path(folder: str, ext: str) -> str:
