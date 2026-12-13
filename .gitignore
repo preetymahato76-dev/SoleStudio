@@ -1,0 +1,56 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# testing
+/coverage
+
+# production
+/build
+/backend/uploads/
+
+# misc
+.DS_Store
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python
+.venv/
+**/.venv/
+__pycache__/
+*.py[cod]
+
+# Private uploads
+backend/uploads/
+
+# Build files
+.next/
+dist/
+
+# Python test cache
+.pytest_cache/
+**/.pytest_cache/
+
+# Local VS Code settings
+.vscode/
+
+# Temporary test scripts
+backend/test_mongo.py
+backend/test_tryiton.py
