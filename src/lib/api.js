@@ -1,6 +1,6 @@
 import axios from "axios";
 
-const BACKEND = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+const BACKEND = process.env.REACT_APP_BACKEND_URL || "https://solestudio.onrender.com";
 
 const API = axios.create({
   baseURL: `${BACKEND}/api`,
