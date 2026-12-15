@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { BarChart3, DollarSign, ImagePlus, Package2, Users, Wand2 } from "lucide-react";
+import { BarChart3, ChevronLeft, ChevronRight, DollarSign, ImagePlus, Package2, Users, Wand2 } from "lucide-react";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
@@ -36,6 +36,8 @@ export default function AdminPage() {
   const [stats, setStats] = useState(null);
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [ordersTotal, setOrdersTotal] = useState(0);
+  const [orderPage, setOrderPage] = useState(0);
   const [customers, setCustomers] = useState([]);
   const [editing, setEditing] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -43,9 +45,12 @@ export default function AdminPage() {
   const loadAll = useCallback(() => {
     API.get("/admin/stats").then(({ data }) => setStats(data)).catch((e) => toast.error(apiError(e)));
     API.get("/admin/products").then(({ data }) => setProducts(data.items)).catch(() => {});
-    API.get("/admin/orders").then(({ data }) => setOrders(data.orders)).catch(() => {});
+    API.get("/admin/orders", { params: { skip: orderPage * 50, limit: 50 } }).then(({ data }) => {
+      setOrders(data.orders);
+      setOrdersTotal(data.total);
+    }).catch(() => {});
     API.get("/admin/customers").then(({ data }) => setCustomers(data.customers)).catch(() => {});
-  }, []);
+  }, [orderPage]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
@@ -215,13 +220,13 @@ export default function AdminPage() {
           <div className="overflow-x-auto rounded-md border bg-card" data-testid="admin-orders-table">
             <table className="w-full text-sm">
               <thead><tr className="border-b font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                <th className="p-3 text-left">Order</th><th className="p-3 text-left">Date</th><th className="p-3 text-left">Items</th>
+                <th className="p-3 text-left">Order / customer</th><th className="p-3 text-left">Date</th><th className="p-3 text-left">Items</th>
                 <th className="p-3 text-left">Total</th><th className="p-3 text-left">Payment</th><th className="p-3 text-left">Fulfilment</th>
               </tr></thead>
               <tbody>
                 {orders.map((o) => (
                   <tr key={o.id} className="border-b last:border-0">
-                    <td className="p-3 font-mono text-xs">#{o.id.slice(0, 8).toUpperCase()}</td>
+                    <td className="p-3"><p className="font-mono text-[10px]">#{o.id.slice(0, 8).toUpperCase()}</p><p className="mt-1 font-medium">{o.address?.full_name || "Customer"}</p><p className="text-xs text-muted-foreground">{o.address?.email}</p></td>
                     <td className="p-3 text-xs">{fmtDateTime(o.created_at)}</td>
                     <td className="p-3 text-xs">{o.items.map((i) => i.name).join(", ").slice(0, 40)}…</td>
                     <td className="p-3 font-medium">{inr(o.total)}</td>
@@ -229,13 +234,20 @@ export default function AdminPage() {
                     <td className="p-3">
                       <Select value={o.status} onValueChange={(v) => setStatus(o.id, v)}>
                         <SelectTrigger className="h-8 w-32" data-testid={`admin-order-status-${o.id}`}><SelectValue /></SelectTrigger>
-                        <SelectContent>{["pending", "confirmed", "shipped", "delivered", "cancelled"].map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+                        <SelectContent>{["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"].map((s) => <SelectItem key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</SelectItem>)}</SelectContent>
                       </Select>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground" data-testid="admin-orders-pagination">
+            <span>{ordersTotal === 0 ? "No orders" : `Showing ${orderPage * 50 + 1}–${Math.min((orderPage + 1) * 50, ordersTotal)} of ${ordersTotal}`}</span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={orderPage === 0} onClick={() => setOrderPage((page) => Math.max(page - 1, 0))}><ChevronLeft size={14} /> Previous</Button>
+              <Button size="sm" variant="outline" disabled={(orderPage + 1) * 50 >= ordersTotal} onClick={() => setOrderPage((page) => page + 1)}>Next <ChevronRight size={14} /></Button>
+            </div>
           </div>
         </TabsContent>
 

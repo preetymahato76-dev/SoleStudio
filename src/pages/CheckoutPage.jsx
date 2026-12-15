@@ -48,15 +48,24 @@ export default function CheckoutPage() {
 
   const placeOrder = async () => {
     setPlacing(true);
+    let orderId;
     try {
       const { data: orderData } = await API.post("/orders", { address: form, save_address: true });
-      const orderId = orderData.order.id;
-      const { data: payData } = await API.post("/payments/checkout", { order_id: orderId });
+      orderId = orderData.order.id;
       refreshCart();
+    } catch (e) {
+      toast.error(apiError(e, "Could not place the order. Please check your details."));
+      setPlacing(false);
+      return;
+    }
+
+    try {
+      await API.post("/payments/checkout", { order_id: orderId });
       toast.success("Order confirmed — test payment recorded");
       navigate(`/payment/success?orderId=${orderId}`);
     } catch (e) {
-      toast.error(apiError(e, "Could not place the order. Please check your details."));
+      toast.error(`Your order was saved, but payment is still pending. ${apiError(e, "Please check My Orders.")}`);
+      navigate(`/orders/${orderId}`);
     } finally {
       setPlacing(false);
     }

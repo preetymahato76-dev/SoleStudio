@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from database import db
@@ -37,7 +37,7 @@ class ProductUpdateIn(ProductIn):
 
 
 class OrderStatusIn(BaseModel):
-    status: str = Field(pattern="^(pending|confirmed|shipped|delivered|cancelled)$")
+    status: Literal["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"]
 
 
 @router.get("/stats")
@@ -154,11 +154,16 @@ async def admin_upload(file: UploadFile = File(...)):
 
 
 @router.get("/orders")
-async def admin_orders(status_filter: str | None = None):
+async def admin_orders(
+    status_filter: str | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+):
     query = {"status": status_filter} if status_filter else {}
-    docs = await db.orders.find(query).sort("created_at", -1).to_list(200)
+    total = await db.orders.count_documents(query)
+    docs = await db.orders.find(query).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
     from orders import order_out
-    return {"orders": [order_out(d) for d in docs]}
+    return {"orders": [order_out(d) for d in docs], "total": total, "skip": skip, "limit": limit}
 
 
 @router.put("/orders/{order_id}")
@@ -166,7 +171,25 @@ async def admin_update_order(order_id: str, req: OrderStatusIn):
     doc = await db.orders.find_one({"_id": order_id})
     if not doc:
         raise HTTPException(status_code=404, detail="Order not found")
-    await db.orders.update_one({"_id": order_id}, {"$set": {"status": req.status}})
+    if doc["status"] != req.status:
+        if req.status == "cancelled" and doc["status"] in {"shipped", "delivered"}:
+            raise HTTPException(status_code=409, detail="A shipped or delivered order cannot be cancelled.")
+        update = {"status": req.status}
+        if req.status == "cancelled" and doc.get("payment_status") == "paid":
+            update["payment_status"] = "refunded"
+        now = datetime.now(timezone.utc)
+        result = await db.orders.update_one(
+            {"_id": order_id, "status": doc["status"]},
+            {
+                "$set": update,
+                "$push": {"status_history": {"status": req.status, "at": now}},
+            },
+        )
+        if result.matched_count != 1:
+            raise HTTPException(status_code=409, detail="The order changed. Refresh it and try again.")
+        if req.status == "cancelled" and doc["status"] in {"pending", "confirmed", "processing"}:
+            for item in doc.get("items", []):
+                await db.products.update_one({"_id": item["product_id"]}, {"$inc": {"stock": item["qty"]}})
     saved = await db.orders.find_one({"_id": order_id})
     from orders import order_out
     return {"order": order_out(saved)}

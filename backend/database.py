@@ -25,6 +25,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     "orders": [
         IndexModel([("user_id", ASCENDING)], name="user_id"),
         IndexModel([("created_at", DESCENDING)], name="created_desc"),
+        IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created_desc"),
     ],
     "tryon_sessions": [
         IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_created"),

@@ -23,6 +23,8 @@ async def create_payment(req: CheckoutIn, user: dict = Depends(get_current_user)
     order = await db.orders.find_one({"_id": req.order_id, "user_id": user["id"]})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+    if order["status"] == "cancelled":
+        raise HTTPException(status_code=409, detail="A cancelled order cannot be paid.")
     if order["payment_status"] == "paid":
         raise HTTPException(status_code=400, detail="This order is already paid")
 
@@ -31,7 +33,10 @@ async def create_payment(req: CheckoutIn, user: dict = Depends(get_current_user)
         now = datetime.now(timezone.utc)
         await db.orders.update_one(
             {"_id": order["_id"], "payment_status": {"$ne": "paid"}},
-            {"$set": {"payment_status": "paid", "status": "confirmed", "payment_id": payment_id, "paid_at": now}},
+            {
+                "$set": {"payment_status": "paid", "status": "confirmed", "payment_id": payment_id, "paid_at": now},
+                "$push": {"status_history": {"status": "confirmed", "at": now}},
+            },
         )
         saved = await db.orders.find_one({"_id": order["_id"]})
         from orders import order_out
